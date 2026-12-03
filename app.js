@@ -1,5 +1,13 @@
-let foundVideos = [];
+let foundMedia = [];
 let downloadCount = 0;
+
+// Lista publicznych instancji Cobalt API (v10) z włączonym CORS
+const PUBLIC_COBALT_INSTANCES = [
+  'https://cobalt-api.kwiatekmiki.com',
+  'https://cobalt-backend.canine.tools',
+  'https://api.cobalt.best',
+  'https://co.wuk.sh'
+];
 
 const urlsInput = document.getElementById('urls');
 const resultsDiv = document.getElementById('results');
@@ -8,18 +16,38 @@ const mascotAvatar = document.getElementById('mascot-avatar');
 const eyesNormal = document.getElementById('eyes-normal');
 const eyesHappy = document.getElementById('eyes-happy');
 const statsCounter = document.getElementById('stats-counter');
+const cobaltModeSelect = document.getElementById('cobalt-mode');
+const customUrlInput = document.getElementById('custom-cobalt-url');
+const customKeyInput = document.getElementById('custom-cobalt-key');
+const settingsDrawer = document.getElementById('settings-drawer');
+
+// Wczytanie zapisanych ustawień instancji z localStorage
+customUrlInput.value = localStorage.getItem('md_cobalt_url') || '';
+customKeyInput.value = localStorage.getItem('md_cobalt_key') || '';
+
+customUrlInput.addEventListener('change', () => {
+  localStorage.setItem('md_cobalt_url', customUrlInput.value.trim());
+});
+customKeyInput.addEventListener('change', () => {
+  localStorage.setItem('md_cobalt_key', customKeyInput.value.trim());
+});
+
+document.getElementById('btn-toggle-settings').addEventListener('click', () => {
+  const isHidden = settingsDrawer.style.display === 'none';
+  settingsDrawer.style.display = isHidden ? 'block' : 'none';
+});
 
 const idleQuotes = [
-  "Klikasz mnie jak w klikerze, Senpai~",
-  "Wrzuć jakieś dobre klipy, serwer czeka!",
-  "Pamiętaj: czysta lokalna robota, zero syfu z reklamami.",
-  "Kolejka pusta... daj mi coś do przemielenia!"
+  "FXTwitter i Cobalt w pełnej gotowości, Senpai~",
+  "TikTok, Reelsy, Shorts, Reddit — dawaj wszystko!",
+  "Zero reklam, zero śledzenia, czysta lokalna robota.",
+  "Jak jedna instancja Cobalt marudzi, przełączam na następną!"
 ];
 
 function setMascotMood(mood, text) {
   speechBubble.textContent = text;
   mascotAvatar.classList.remove('mascot-bounce');
-  void mascotAvatar.offsetWidth; // reset animacji
+  void mascotAvatar.offsetWidth;
   mascotAvatar.classList.add('mascot-bounce');
 
   if (mood === 'happy') {
@@ -41,111 +69,207 @@ document.getElementById('btn-download-all').addEventListener('click', downloadAl
 document.getElementById('btn-clear').addEventListener('click', () => {
   urlsInput.value = '';
   resultsDiv.innerHTML = '';
-  foundVideos = [];
+  foundMedia = [];
   setMascotMood('normal', 'Wyczyszczone! Czekam na nową dostawę~');
 });
 
-function extractTweetPath(url) {
+function detectPlatform(urlStr) {
   try {
-    const parsed = new URL(url.trim());
-    const match = parsed.pathname.match(/\/([^/]+)\/status\/(\d+)/);
-    if (match) return `${match[1]}/status/${match[2]}`;
-  } catch (e) {}
-  return null;
+    const u = new URL(urlStr.trim());
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+
+    if (host === 'x.com' || host === 'twitter.com' || host.endsWith('.twitter.com')) {
+      const match = u.pathname.match(/\/([^/]+)\/status\/(\d+)/);
+      if (match) return { engine: 'twitter', name: 'X / Twitter', path: `${match[1]}/status/${match[2]}` };
+    }
+    if (host.includes('tiktok.com')) return { engine: 'cobalt', name: 'TikTok' };
+    if (host.includes('instagram.com')) return { engine: 'cobalt', name: 'Instagram' };
+    if (host.includes('youtube.com') || host === 'youtu.be') return { engine: 'cobalt', name: 'YouTube' };
+    if (host.includes('reddit.com') || host === 'redd.it') return { engine: 'cobalt', name: 'Reddit' };
+    if (host.includes('pinterest.')) return { engine: 'cobalt', name: 'Pinterest' };
+    if (host.includes('vimeo.com')) return { engine: 'cobalt', name: 'Vimeo' };
+    if (host.includes('soundcloud.com')) return { engine: 'cobalt', name: 'SoundCloud' };
+
+    // Domyślnie dla każdego innego poprawnego URL-a spróbuj Cobalt
+    return { engine: 'cobalt', name: host };
+  } catch (e) {
+    return null;
+  }
 }
 
-async function fetchTweetMedia(path) {
+// --- SILNIK 1: FXTwitter + VXTwitter ---
+async function fetchTwitterMedia(path) {
   try {
     const res = await fetch(`https://api.fxtwitter.com/${path}`);
     if (res.ok) {
       const data = await res.json();
       const videos = data?.tweet?.media?.videos;
       if (videos && videos.length > 0) {
-        return {
-          author: data.tweet.author.screen_name,
-          id: data.tweet.id,
-          text: data.tweet.text || 'Brak opisu',
-          videos: videos.map(v => ({
-            url: v.url,
-            label: `${v.width}x${v.height}`
-          }))
-        };
+        return videos.map((v, idx) => ({
+          engine: 'FX',
+          platform: 'X / Twitter',
+          title: `@${data.tweet.author.screen_name} (${v.width}x${v.height})`,
+          desc: data.tweet.text || 'Wideo z X',
+          url: v.url,
+          filename: `${data.tweet.author.screen_name}_${data.tweet.id}_${idx + 1}.mp4`
+        }));
       }
     }
   } catch (e) {}
 
   const resVx = await fetch(`https://api.vxtwitter.com/${path}`);
-  if (!resVx.ok) throw new Error('API error');
+  if (!resVx.ok) throw new Error('Twitter API error');
   const dataVx = await resVx.json();
   const media = (dataVx.media_extended || []).filter(m => m.type === 'video' || m.type === 'gif');
 
-  if (media.length === 0) return null;
+  if (media.length === 0) return [];
 
-  return {
-    author: dataVx.user_screen_name,
-    id: dataVx.tweetID,
-    text: dataVx.text || 'Brak opisu',
-    videos: media.map(m => ({
-      url: m.url,
-      label: m.size ? `${m.size.width}x${m.size.height}` : 'MP4'
-    }))
-  };
+  return media.map((m, idx) => ({
+    engine: 'VX',
+    platform: 'X / Twitter',
+    title: `@${dataVx.user_screen_name} (${m.size ? `${m.size.width}x${m.size.height}` : 'MP4'})`,
+    desc: dataVx.text || 'Wideo z X',
+    url: m.url,
+    filename: `${dataVx.user_screen_name}_${dataVx.tweetID}_${idx + 1}.mp4`
+  }));
 }
 
+// --- SILNIK 2: COBALT API (v10) ---
+async function fetchCobaltMedia(targetUrl, platformName) {
+  const mode = cobaltModeSelect.value; // 'auto' lub 'audio'
+  const customUrl = customUrlInput.value.trim().replace(/\/$/, '');
+  const customKey = customKeyInput.value.trim();
+
+  const instances = customUrl ? [customUrl] : PUBLIC_COBALT_INSTANCES;
+  const payload = {
+    url: targetUrl,
+    videoQuality: '1080',
+    downloadMode: mode,
+    filenameStyle: 'pretty'
+  };
+
+  let lastError = 'Brak odpowiedzi z instancji Cobalt';
+
+  for (const baseUrl of instances) {
+    try {
+      const headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      };
+      if (customKey) {
+        headers['Authorization'] = customKey.startsWith('Api-Key') ? customKey : `Api-Key ${customKey}`;
+      }
+
+      const res = await fetch(`${baseUrl}/`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+
+      if (data.status === 'error') {
+        lastError = data.error?.code || 'Błąd przetwarzania linku w Cobalt';
+        continue;
+      }
+
+      // Pojedynczy strumień (redirect / tunnel)
+      if ((data.status === 'redirect' || data.status === 'tunnel') && data.url) {
+        const ext = mode === 'audio' ? 'mp3' : 'mp4';
+        const fallbackName = `${platformName.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now()}.${ext}`;
+        return [{
+          engine: 'Cobalt',
+          platform: platformName,
+          title: `${platformName} (${mode === 'audio' ? 'Audio MP3' : 'Wideo MP4'})`,
+          desc: data.filename || targetUrl,
+          url: data.url,
+          filename: data.filename || fallbackName
+        }];
+      }
+
+      // Karuzela / wiele plików (picker - np. pokaz slajdów TikTok lub kilka wideo z IG)
+      if (data.status === 'picker' && Array.isArray(data.picker)) {
+        const items = data.picker
+          .filter(item => item.url)
+          .map((item, idx) => ({
+            engine: 'Cobalt',
+            platform: platformName,
+            title: `${platformName} #${idx + 1} (${item.type || 'media'})`,
+            desc: targetUrl,
+            url: item.url,
+            filename: `${platformName.toLowerCase()}_${Date.now()}_${idx + 1}.${item.type === 'photo' ? 'jpg' : 'mp4'}`
+          }));
+        if (items.length > 0) return items;
+      }
+    } catch (e) {
+      lastError = e.message;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+// --- PRZETWARZANIE LISTY ---
 async function processLinks() {
   const lines = urlsInput.value.split('\n').map(l => l.trim()).filter(Boolean);
   resultsDiv.innerHTML = '';
-  foundVideos = [];
+  foundMedia = [];
 
   if (lines.length === 0) {
     setMascotMood('normal', 'Hej, pole jest puste! Wklej najpierw link.');
     return;
   }
 
-  setMascotMood('normal', `Skanuję ${lines.length} link(ów)... Chwilka!`);
+  setMascotMood('normal', `Analizuję ${lines.length} link(ów)...`);
 
   for (const line of lines) {
-    const path = extractTweetPath(line);
+    const detected = detectPlatform(line);
     const card = document.createElement('div');
     card.className = 'card';
 
-    if (!path) {
-      card.innerHTML = `<div class="info error">Nieprawidłowy link: ${line}</div>`;
+    if (!detected) {
+      card.innerHTML = `<div class="info error">Nieprawidłowy adres URL: ${line}</div>`;
       resultsDiv.appendChild(card);
       continue;
     }
 
-    card.innerHTML = `<div class="info">Namierzam strumień dla <b>${path}</b>...</div>`;
+    card.innerHTML = `<div class="info">Łączę z silnikiem <b>${detected.engine.toUpperCase()}</b> dla [${detected.name}]...</div>`;
     resultsDiv.appendChild(card);
 
     try {
-      const result = await fetchTweetMedia(path);
+      const items = detected.engine === 'twitter'
+        ? await fetchTwitterMedia(detected.path)
+        : await fetchCobaltMedia(line, detected.name);
 
-      if (!result) {
-        card.innerHTML = `<div class="info error">Brak wideo w poście: ${line}</div>`;
+      if (!items || items.length === 0) {
+        card.innerHTML = `<div class="info error">Nie znaleziono multimediów pod tym linkiem: ${line}</div>`;
         continue;
       }
 
-      result.videos.forEach((vid, idx) => {
-        const filename = `${result.author}_${result.id}_${idx + 1}.mp4`;
-
+      items.forEach((item, idx) => {
         const itemCard = idx === 0 ? card : document.createElement('div');
         itemCard.className = 'card';
 
         const infoDiv = document.createElement('div');
         infoDiv.className = 'info';
+
+        const tagClass = item.engine === 'Cobalt' ? 'platform-tag cobalt' : 'platform-tag';
         infoDiv.innerHTML = `
-          <div class="author">@${result.author} // ${vid.label}</div>
+          <div class="author">
+            <span class="${tagClass}">${item.engine}</span>
+            <span></span>
+          </div>
           <div class="text"></div>
         `;
-        infoDiv.querySelector('.text').textContent = result.text;
+        infoDiv.querySelector('.author span:last-child').textContent = item.title;
+        infoDiv.querySelector('.text').textContent = item.desc;
 
         const btnGroup = document.createElement('div');
         btnGroup.className = 'btn-group';
 
         const playLink = document.createElement('a');
         playLink.className = 'play-btn';
-        playLink.href = vid.url;
+        playLink.href = item.url;
         playLink.target = '_blank';
         playLink.rel = 'noopener noreferrer';
         playLink.referrerPolicy = 'no-referrer';
@@ -154,8 +278,8 @@ async function processLinks() {
         const dlBtn = document.createElement('button');
         dlBtn.type = 'button';
         dlBtn.className = 'dl-direct-btn';
-        dlBtn.textContent = 'Pobierz MP4';
-        dlBtn.addEventListener('click', () => directDownload(vid.url, filename, dlBtn));
+        dlBtn.textContent = 'Pobierz';
+        dlBtn.addEventListener('click', () => directDownload(item.url, item.filename, dlBtn));
 
         btnGroup.appendChild(playLink);
         btnGroup.appendChild(dlBtn);
@@ -164,29 +288,29 @@ async function processLinks() {
         itemCard.appendChild(infoDiv);
         itemCard.appendChild(btnGroup);
 
-        foundVideos.push({ url: vid.url, filename, btn: dlBtn });
+        foundMedia.push({ url: item.url, filename: item.filename, btn: dlBtn });
 
         if (idx > 0) resultsDiv.appendChild(itemCard);
       });
     } catch (err) {
-      card.innerHTML = `<div class="info error">Błąd połączenia dla: ${line}</div>`;
+      card.innerHTML = `<div class="info error">Błąd [${detected.name}]: ${err.message}</div>`;
     }
   }
 
-  if (foundVideos.length > 0) {
-    setMascotMood('happy', `Znalazłam ${foundVideos.length} wideo! Klikaj i bierz~`);
+  if (foundMedia.length > 0) {
+    setMascotMood('happy', `Gotowe! Mam ${foundMedia.length} plik(ów) do zgarnięcia~`);
   } else {
-    setMascotMood('normal', 'Nic tu nie znalazłam... Sprawdź czy link ma wideo.');
+    setMascotMood('normal', 'Nic nie wpadło... Sprawdź link albo instancję Cobalt w ustawieniach.');
   }
 }
 
 async function directDownload(url, filename, btnElement) {
-  const originalText = btnElement ? btnElement.textContent : 'Pobierz MP4';
+  const originalText = btnElement ? btnElement.textContent : 'Pobierz';
   if (btnElement) {
     btnElement.disabled = true;
     btnElement.textContent = 'Pobieranie...';
   }
-  setMascotMood('normal', `Ściągam ${filename}...`);
+  setMascotMood('normal', `Zasysam ${filename}...`);
 
   try {
     const response = await fetch(url, { referrerPolicy: 'no-referrer' });
@@ -203,12 +327,14 @@ async function directDownload(url, filename, btnElement) {
     a.remove();
 
     downloadCount++;
-    statsCounter.innerHTML = `Pobrano w tej sesji: <b>${downloadCount}</b>`;
+    statsCounter.innerHTML = `Pobrano w sesji: <b>${downloadCount}</b>`;
     setMascotMood('happy', 'Zapisane na dysku! Lecimy dalej~');
 
     setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
   } catch (err) {
-    setMascotMood('normal', 'CDN marudzi — otwieram film w nowej karcie!');
+    // Tunele Cobalt często mają własny nagłówek Content-Disposition: attachment,
+    // więc zwykłe otwarcie linku od razu wywołuje pobieranie w przeglądarce
+    setMascotMood('happy', 'Przekierowuję strumień prosto do pobierania przeglądarki!');
     window.open(url, '_blank', 'noopener,noreferrer');
   } finally {
     if (btnElement) {
@@ -219,14 +345,14 @@ async function directDownload(url, filename, btnElement) {
 }
 
 async function downloadAll() {
-  if (foundVideos.length === 0) {
+  if (foundMedia.length === 0) {
     await processLinks();
   }
-  if (foundVideos.length === 0) return;
+  if (foundMedia.length === 0) return;
 
-  setMascotMood('happy', `Odpalam masowe pobieranie (${foundVideos.length} szt.)!`);
-  for (const item of foundVideos) {
+  setMascotMood('happy', `Odpalam masowe pobieranie (${foundMedia.length} szt.)!`);
+  for (const item of foundMedia) {
     await directDownload(item.url, item.filename, item.btn);
-    await new Promise(r => setTimeout(r, 500));
+    await new Promise(r => setTimeout(r, 600));
   }
 }
