@@ -73,6 +73,20 @@ document.getElementById('btn-clear').addEventListener('click', () => {
   setMascotMood('normal', 'Wyczyszczone! Czekam na nową dostawę~');
 });
 
+function truncateWords(text, maxWords = 8, maxChars = 65) {
+  if (!text) return 'Brak opisu';
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const words = clean.split(' ');
+  let short = words.slice(0, maxWords).join(' ');
+  const wasTrimmedByWords = words.length > maxWords;
+
+  if (short.length > maxChars) {
+    short = short.slice(0, maxChars).trim();
+    return `${short}...`;
+  }
+  return wasTrimmedByWords ? `${short}...` : short;
+}
+
 function detectPlatform(urlStr) {
   try {
     const u = new URL(urlStr.trim());
@@ -90,7 +104,6 @@ function detectPlatform(urlStr) {
     if (host.includes('vimeo.com')) return { engine: 'cobalt', name: 'Vimeo' };
     if (host.includes('soundcloud.com')) return { engine: 'cobalt', name: 'SoundCloud' };
 
-    // Domyślnie dla każdego innego poprawnego URL-a spróbuj Cobalt
     return { engine: 'cobalt', name: host };
   } catch (e) {
     return null;
@@ -136,7 +149,7 @@ async function fetchTwitterMedia(path) {
 
 // --- SILNIK 2: COBALT API (v10) ---
 async function fetchCobaltMedia(targetUrl, platformName) {
-  const mode = cobaltModeSelect.value; // 'auto' lub 'audio'
+  const mode = cobaltModeSelect.value;
   const customUrl = customUrlInput.value.trim().replace(/\/$/, '');
   const customKey = customKeyInput.value.trim();
 
@@ -173,7 +186,6 @@ async function fetchCobaltMedia(targetUrl, platformName) {
         continue;
       }
 
-      // Pojedynczy strumień (redirect / tunnel)
       if ((data.status === 'redirect' || data.status === 'tunnel') && data.url) {
         const ext = mode === 'audio' ? 'mp3' : 'mp4';
         const fallbackName = `${platformName.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now()}.${ext}`;
@@ -187,7 +199,6 @@ async function fetchCobaltMedia(targetUrl, platformName) {
         }];
       }
 
-      // Karuzela / wiele plików (picker - np. pokaz slajdów TikTok lub kilka wideo z IG)
       if (data.status === 'picker' && Array.isArray(data.picker)) {
         const items = data.picker
           .filter(item => item.url)
@@ -262,7 +273,7 @@ async function processLinks() {
           <div class="text"></div>
         `;
         infoDiv.querySelector('.author span:last-child').textContent = item.title;
-        infoDiv.querySelector('.text').textContent = item.desc;
+        infoDiv.querySelector('.text').textContent = truncateWords(item.desc, 8, 65);
 
         const btnGroup = document.createElement('div');
         btnGroup.className = 'btn-group';
@@ -332,8 +343,6 @@ async function directDownload(url, filename, btnElement) {
 
     setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
   } catch (err) {
-    // Tunele Cobalt często mają własny nagłówek Content-Disposition: attachment,
-    // więc zwykłe otwarcie linku od razu wywołuje pobieranie w przeglądarce
     setMascotMood('happy', 'Przekierowuję strumień prosto do pobierania przeglądarki!');
     window.open(url, '_blank', 'noopener,noreferrer');
   } finally {

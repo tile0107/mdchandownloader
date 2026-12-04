@@ -18,7 +18,7 @@ body {
   background-color: var(--bg-dark);
   color: var(--text-main);
   margin: 0;
-  padding: 32px 20px 60px;
+  padding: 24px 20px 60px;
   min-height: 100vh;
   position: relative;
   overflow-x: hidden;
@@ -38,6 +38,63 @@ body {
 .container {
   max-width: 780px;
   margin: 0 auto;
+}
+
+/* Górny pasek nawigacyjny */
+.top-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 8px 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  backdrop-filter: blur(8px);
+}
+
+.nav-brand {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.8px;
+}
+
+.nav-links {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-link {
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+  background: #111827;
+  border: 1px solid #263147;
+  padding: 5px 12px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.nav-link:hover {
+  border-color: var(--cyber-cyan);
+  color: var(--cyber-cyan);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+}
+
+.nav-link-accent {
+  border-color: rgba(255, 0, 60, 0.45);
+  color: #ff4d6d;
+}
+
+.nav-link-accent:hover {
+  background: var(--rog-red);
+  border-color: var(--rog-red);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(255, 0, 60, 0.35);
 }
 
 /* Nagłówek + MD-chan */
@@ -338,6 +395,8 @@ button.secondary:hover {
 
 .info {
   font-size: 0.9rem;
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
 }
 
@@ -359,6 +418,7 @@ button.secondary:hover {
   color: #ff4d6d;
   border: 1px solid rgba(255, 0, 60, 0.4);
   text-transform: uppercase;
+  flex-shrink: 0;
 }
 
 .platform-tag.cobalt {
@@ -372,7 +432,7 @@ button.secondary:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 440px;
+  max-width: 100%;
 }
 
 .error {
@@ -423,6 +483,17 @@ button.dl-direct-btn:disabled {
 }
 
 @media (max-width: 640px) {
+  .top-nav {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .nav-links {
+    justify-content: center;
+  }
+  .nav-link {
+    flex: 1;
+  }
   .rog-header {
     flex-direction: column-reverse;
     text-align: center;
@@ -436,9 +507,6 @@ button.dl-direct-btn:disabled {
   .card {
     flex-direction: column;
     align-items: flex-start;
-  }
-  .text {
-    max-width: 100%;
   }
   .btn-group {
     width: 100%;
